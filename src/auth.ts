@@ -45,7 +45,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
-        token.id = user.id;
+        // Auth.js's base User type marks `id` optional (not every provider
+        // guarantees it mid-flow), but by the time `user` is set here it's
+        // always a real database id - either from authorize() or the adapter.
+        token.id = user.id as string;
         token.role = user.role;
       }
       return token;
