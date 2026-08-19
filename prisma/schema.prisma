@@ -111,6 +111,69 @@ model Category {
   menuItems MenuItem[]
 }
 
+// --- Retail catalogue -------------------------------------------------------
+// Deliberately separate from Category/MenuItem: the menu is what the counter
+// pours, this is packaged stock that is sold, with sale pricing and stock
+// status the menu has no concept of.
+
+enum ProductStatus {
+  ACTIVE
+  SOLD_OUT
+}
+
+model ProductCategory {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  products Product[]
+}
+
+model ProductTag {
+  id   String @id @default(cuid())
+  name String
+  slug String @unique
+
+  products Product[]
+}
+
+model Product {
+  id          String  @id @default(cuid())
+  categoryId  String
+  name        String
+  slug        String  @unique
+  description String?
+
+  priceCents     Int
+  /// Set only when the item is discounted; priceCents then renders struck through.
+  salePriceCents Int?
+
+  /// INVARIANT: must always equal `salePriceCents ?? priceCents`.
+  /// Denormalised because sorting by the price a customer actually pays cannot
+  /// be expressed as a Prisma `orderBy` (it needs COALESCE), and sorting in
+  /// memory would break pagination. Every write path must maintain it.
+  effectivePriceCents Int
+
+  imageUrl   String?
+  status     ProductStatus @default(ACTIVE)
+  isNew      Boolean       @default(false)
+  /// 1-5, drives the "Top rated" sidebar panel. Null means unrated.
+  rating     Int?
+  isArchived Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  category ProductCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  tags     ProductTag[]
+
+  @@index([categoryId])
+  @@index([isArchived, effectivePriceCents])
+  @@index([isArchived, createdAt])
+}
+
 model MenuItem {
   id          String   @id @default(cuid())
   categoryId  String
