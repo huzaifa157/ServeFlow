@@ -1,26 +1,194 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * ServeFlow design tokens.
+ *
+ * Two deliberately different surface languages:
+ *   - "canvas / surface / accent"  -> warm cream, customer-facing
+ *   - "shell-*"                    -> cool espresso chrome, admin-facing
+ * Everything else (ink ramp, semantic states, radii, shadows) is shared so
+ * the two halves still read as one product.
+ *
+ * Single light theme by design. The previous prefers-color-scheme block only
+ * recoloured <body>, which left every page's hardcoded light styling unreadable
+ * in dark mode - a committed warm palette is the honest choice here.
+ */
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  /* Display face - headlines and menu item names only, never UI or body. */
+  --font-display: var(--font-instrument-serif), ui-serif, Georgia, serif;
+
+  /* Warm neutrals - customer surfaces */
+  --color-canvas: #faf7f2;
+  --color-canvas-sunk: #f3ede4;
+  --color-surface: #ffffff;
+  --color-surface-hover: #faf8f5;
+
+  /* Ink ramp - all three pass AA on canvas and surface */
+  --color-ink: #1a1411;
+  --color-ink-soft: #453a33;
+  --color-ink-muted: #6d6058;
+
+  /* Hairlines */
+  --color-line: #e8e0d5;
+  --color-line-strong: #d6cabb;
+
+  /* Accent - restrained coffee brown, used for emphasis not decoration */
+  --color-accent: #8a5a2b;
+  --color-accent-hover: #6f4722;
+  --color-accent-soft: #f6ece1;
+  --color-accent-line: #e3d0ba;
+
+  /* Semantic states - each has a readable ink, a soft fill, and a border */
+  --color-success: #2f6b4f;
+  --color-success-soft: #e9f2ec;
+  --color-success-line: #c6ddd0;
+
+  --color-info: #2b5f8a;
+  --color-info-soft: #e8f0f7;
+  --color-info-line: #c5d9e9;
+
+  --color-warn: #8a5a12;
+  --color-warn-soft: #fbf1de;
+  --color-warn-line: #ecd9b3;
+
+  --color-danger: #a33a2e;
+  --color-danger-soft: #f9eae7;
+  --color-danger-line: #eccbc4;
+  --color-danger-hover: #862e24;
+
+  /* Admin chrome - cooler and darker, so operators never confuse the two apps */
+  --color-shell: #17130f;
+  --color-shell-raised: #221c17;
+  --color-shell-line: #332b24;
+  --color-shell-ink: #f5f1ec;
+  --color-shell-muted: #9c9086;
+  --color-admin-canvas: #f7f6f4;
+
+  /* One radius scale, applied consistently */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+
+  /* Shadows stay subtle - depth comes from hairlines, not blur */
+  --shadow-xs: 0 1px 2px 0 rgb(26 20 17 / 0.05);
+  --shadow-sm: 0 1px 3px 0 rgb(26 20 17 / 0.07), 0 1px 2px -1px rgb(26 20 17 / 0.05);
+  --shadow-md: 0 4px 12px -2px rgb(26 20 17 / 0.08), 0 2px 4px -2px rgb(26 20 17 / 0.05);
+  --shadow-lg: 0 16px 40px -12px rgb(26 20 17 / 0.2);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+@layer base {
+  html {
+    /* Deliberately NO global `scroll-behavior: smooth` and no
+       `scroll-padding-top`.
+       Both are global side effects: smooth scrolling animates Next's
+       scroll-to-top on every navigation and the browser's focus and
+       restoration scrolling, which reads as the page drifting on arrival.
+       Only the menu's sticky category rail wants either, so category-nav.tsx
+       does that scrolling explicitly in JS with its own offset. */
+    -webkit-text-size-adjust: 100%;
+  }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* One focus treatment for the whole product. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-soft);
+    color: var(--color-ink);
+  }
+
+  dialog::backdrop {
+    background-color: rgb(26 20 17 / 0.45);
+    animation: overlay-in 150ms ease-out;
+  }
+
+  dialog[open] {
+    animation: dialog-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@utility tabular {
+  /* Keeps prices and counts aligned in tables and lists. */
+  font-variant-numeric: tabular-nums;
+}
+
+@utility eyebrow {
+  /* Small letterspaced label above a display heading. Held at 12px rather than
+     11 - uppercase and widely tracked already costs legibility, and anything
+     under 12 reads as fine print. */
+  font-size: 0.75rem;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+@utility no-scrollbar {
+  /* Horizontal category rail: swipeable, but without a visible scrollbar. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Slow drift on the active hero slide - scale plus translate, so the frame
+   travels rather than only swelling. Alternating slides run opposite
+   directions (one pushes in, one pulls out) so a loop never feels mechanical.
+   Both are neutralised by the reduced-motion block below. */
+@keyframes hero-pan-in {
+  from {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.14) translate3d(-2%, -1.5%, 0);
+  }
+}
+
+@keyframes hero-pan-out {
+  from {
+    transform: scale(1.14) translate3d(1.75%, 1.25%, 0);
+  }
+  to {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
