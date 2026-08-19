@@ -1,10 +1,16 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { listCategories, listMenuItems } from "@/lib/server/services/menu-service";
 import { requireRole, UnauthorizedError, ForbiddenError } from "@/lib/server/guards";
-import { CreateCategoryForm } from "./create-category-form";
-import { CreateMenuItemForm } from "./create-menu-item-form";
+import { PageHeader } from "@/components/admin/page-header";
+import { CategoryManager } from "@/components/admin/category-manager";
+import { MenuItemManager } from "@/components/admin/menu-item-manager";
+
+export const metadata: Metadata = { title: "Menu management" };
 
 export default async function AdminMenuPage() {
+  // Authorisation lives here, not in the layout: layouts do not re-run on
+  // every navigation, so they are the wrong place to gate access.
   try {
     await requireRole("ADMIN");
   } catch (error) {
@@ -16,57 +22,33 @@ export default async function AdminMenuPage() {
 
   const [categories, items] = await Promise.all([listCategories(), listMenuItems()]);
 
+  // Counted here rather than in the service so the service layer stays
+  // untouched this phase. Counts every item including archived ones, which is
+  // exactly what deleteCategory()'s guard checks - so the number shown is the
+  // number that blocks a delete.
+  const countsByCategory = new Map<string, number>();
+  for (const item of items) {
+    countsByCategory.set(item.categoryId, (countsByCategory.get(item.categoryId) ?? 0) + 1);
+  }
+
+  const categoriesWithCounts = categories.map((category) => ({
+    ...category,
+    _count: { menuItems: countsByCategory.get(category.id) ?? 0 },
+  }));
+
+  const availableCount = items.filter((item) => item.isAvailable && !item.isArchived).length;
+
   return (
-    <main className="mx-auto max-w-4xl px-6 py-12">
-      <h1 className="mb-8 text-3xl font-semibold">Menu Management</h1>
+    <>
+      <PageHeader
+        title="Menu management"
+        description={`${items.length} items across ${categories.length} categories · ${availableCount} live on the customer menu`}
+      />
 
-      <section className="mb-12">
-        <h2 className="mb-4 text-xl font-medium">Categories</h2>
-        <table className="mb-6 w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-zinc-300">
-              <th className="py-2">Name</th>
-              <th className="py-2">Sort Order</th>
-            </tr>
-          </thead>
-          <tbody>
-            {categories.map((category) => (
-              <tr key={category.id} className="border-b border-zinc-100">
-                <td className="py-2">{category.name}</td>
-                <td className="py-2">{category.sortOrder}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <CreateCategoryForm />
-      </section>
-
-      <section>
-        <h2 className="mb-4 text-xl font-medium">Menu Items</h2>
-        <table className="mb-6 w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-zinc-300">
-              <th className="py-2">Name</th>
-              <th className="py-2">Category</th>
-              <th className="py-2">Price</th>
-              <th className="py-2">Available</th>
-              <th className="py-2">Archived</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id} className="border-b border-zinc-100">
-                <td className="py-2">{item.name}</td>
-                <td className="py-2">{item.category.name}</td>
-                <td className="py-2">Rs. {(item.priceCents / 100).toFixed(2)}</td>
-                <td className="py-2">{item.isAvailable ? "Yes" : "No"}</td>
-                <td className="py-2">{item.isArchived ? "Yes" : "No"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <CreateMenuItemForm categories={categories} />
-      </section>
-    </main>
+      <div className="mx-auto max-w-6xl px-6 py-8">
+        <CategoryManager categories={categoriesWithCounts} />
+        <MenuItemManager items={items} categories={categories} />
+      </div>
+    </>
   );
 }
