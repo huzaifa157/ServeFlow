@@ -39,9 +39,21 @@ export async function POST(request: Request) {
     );
   }
 
+  // Stripe-style: the key travels as a header, not in the body, so it is not
+  // part of the payload the schema validates or the service prices.
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() || undefined;
+  if (idempotencyKey && idempotencyKey.length > 200) {
+    return NextResponse.json(
+      { error: { message: "Idempotency-Key is too long" } },
+      { status: 400 },
+    );
+  }
+
   try {
-    const order = await createOrder(session.user.id, parsed.data);
-    return NextResponse.json(order, { status: 201 });
+    const { order, replayed } = await createOrder(session.user.id, parsed.data, idempotencyKey);
+    // 200 on replay, 201 only when something was actually created - a caller
+    // retrying can tell whether its first attempt got through.
+    return NextResponse.json(order, { status: replayed ? 200 : 201 });
   } catch (error) {
     if (error instanceof MenuItemNotFoundError || error instanceof TableNotFoundError) {
       return NextResponse.json({ error: { message: error.message } }, { status: 404 });

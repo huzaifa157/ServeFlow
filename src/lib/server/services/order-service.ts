@@ -149,7 +149,29 @@ async function priceLines(items: OrderItemInput[]): Promise<PricedLine[]> {
   });
 }
 
-export async function createOrder(userId: string, input: CreateOrderInput) {
+/**
+ * Creates an order, or returns the existing one when the same
+ * `idempotencyKey` has already been used.
+ *
+ * The check below is a fast path, not the guarantee. Two requests carrying the
+ * same key can both pass it, so the real protection is the @unique index on
+ * Order.idempotencyKey: one insert wins, the loser catches Prisma's P2002 and
+ * is served the winner's order. A check-then-insert alone would still double
+ * up under a genuine double-click.
+ */
+export async function createOrder(
+  userId: string,
+  input: CreateOrderInput,
+  idempotencyKey?: string,
+) {
+  if (idempotencyKey) {
+    const replay = await prisma.order.findUnique({
+      where: { idempotencyKey },
+      include: ORDER_DETAIL_INCLUDE,
+    });
+    if (replay) return { order: replay, replayed: true as const };
+  }
+
   const lines = await priceLines(input.items);
 
   let tableId: string | null = null;
@@ -169,39 +191,67 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
   // A single nested create. Prisma runs nested writes in one transaction
   // already, so wrapping this in $transaction would only add a dedicated
   // connection - which is exactly what fails against a pooled Postgres.
-  return prisma.order.create({
-    data: {
-      userId,
-      tableId,
-      type: input.type,
-      status: "PLACED",
-      subtotalCents,
-      taxCents,
-      totalCents,
-      items: {
-        create: lines.map((line) => ({
-          menuItemId: line.menuItemId,
-          nameSnapshot: line.nameSnapshot,
-          unitPriceCentsSnapshot: line.unitPriceCentsSnapshot,
-          quantity: line.quantity,
-          selectedOptions: line.selectedOptions,
-          notes: line.notes,
-        })),
-      },
-      statusHistory: { create: { status: "PLACED", changedByUserId: userId } },
-      payments: {
-        create: {
-          provider: "CASH",
-          // Unique per attempt; the column is @unique, and a shared reference
-          // would collide the moment two orders are placed in the same second.
-          merchantTxnRef: `SF-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`.toUpperCase(),
-          amountCents: totalCents,
-          status: "PENDING",
+  const create = () =>
+    prisma.order.create({
+      data: {
+        idempotencyKey: idempotencyKey ?? null,
+        userId,
+        tableId,
+        type: input.type,
+        status: "PLACED",
+        subtotalCents,
+        taxCents,
+        totalCents,
+        items: {
+          create: lines.map((line) => ({
+            menuItemId: line.menuItemId,
+            nameSnapshot: line.nameSnapshot,
+            unitPriceCentsSnapshot: line.unitPriceCentsSnapshot,
+            quantity: line.quantity,
+            selectedOptions: line.selectedOptions,
+            notes: line.notes,
+          })),
+        },
+        statusHistory: { create: { status: "PLACED", changedByUserId: userId } },
+        payments: {
+          create: {
+            provider: "CASH",
+            // Unique per attempt; the column is @unique, and a shared reference
+            // would collide the moment two orders are placed in the same second.
+            merchantTxnRef:
+              `SF-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`.toUpperCase(),
+            amountCents: totalCents,
+            status: "PENDING",
+          },
         },
       },
-    },
-    include: { items: true, table: true, payments: true },
-  });
+      include: ORDER_DETAIL_INCLUDE,
+    });
+
+  try {
+    return { order: await create(), replayed: false as const };
+  } catch (error) {
+    // P2002 = unique constraint violation. With a key in play that means a
+    // concurrent request won the race, so serve its order rather than failing:
+    // the caller asked for one order and there is exactly one.
+    if (idempotencyKey && isUniqueViolation(error)) {
+      const winner = await prisma.order.findUnique({
+        where: { idempotencyKey },
+        include: ORDER_DETAIL_INCLUDE,
+      });
+      if (winner) return { order: winner, replayed: true as const };
+    }
+    throw error;
+  }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "P2002"
+  );
 }
 
 const ORDER_DETAIL_INCLUDE = {

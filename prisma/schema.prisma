@@ -215,6 +215,10 @@ model Table {
 model Order {
   id            String      @id @default(cuid())
   orderNumber   Int         @unique @default(autoincrement())
+  /// Client-supplied key for safe retries. The @unique index is the actual
+  /// concurrency guard: two simultaneous submissions of the same key race to
+  /// insert, one wins, and the loser is served the order the winner created.
+  idempotencyKey String?     @unique
   userId        String?
   tableId       String?
   type          OrderType

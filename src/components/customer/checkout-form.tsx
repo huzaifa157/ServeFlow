@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ShoppingBag } from "lucide-react";
@@ -25,16 +25,26 @@ export function CheckoutForm({ tables }: { tables: Table[] }) {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Generated once and reused for every retry of the SAME basket, so a
+  // double-click, a flaky connection or an impatient refresh all resolve to one
+  // order. Cleared only after a failure the user must act on, never on success.
+  const idempotencyKey = useRef<string | null>(null);
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
     setIsSubmitting(true);
 
+    idempotencyKey.current ??= crypto.randomUUID();
+
     // Ids, quantities and notes only. Every price is recomputed server-side -
     // see src/lib/server/services/order-service.ts.
     const response = await fetch("/api/orders", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey.current,
+      },
       body: JSON.stringify({
         type,
         tableId: type === "DINE_IN" ? tableId : undefined,
@@ -50,6 +60,10 @@ export function CheckoutForm({ tables }: { tables: Table[] }) {
     if (!response.ok) {
       setIsSubmitting(false);
       const body = await response.json().catch(() => null);
+      // The basket has changed meaning (an item went unavailable, the table
+      // closed), so the next attempt is a genuinely different order and must
+      // not replay the old key.
+      if (response.status === 404 || response.status === 409) idempotencyKey.current = null;
       setError(body?.error?.message ?? "Could not place the order. Please try again.");
       return;
     }
