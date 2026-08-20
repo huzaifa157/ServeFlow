@@ -1,0 +1,15 @@
+node_modules
+.next
+.git
+.github
+.env
+.env.*
+!.env.example
+npm-debug.log*
+*.tsbuildinfo
+next-env.d.ts
+README.md
+coverage
+.vercel
+# Regenerated inside the image from prisma/schema.prisma
+src/generated

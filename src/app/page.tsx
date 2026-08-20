@@ -126,6 +126,12 @@ function InfoTile({
   );
 }
 
+// Reads the live menu and the session, so it is dynamic by nature. Stating it
+// explicitly also decouples the production build from database availability -
+// without this, next build tries to prerender this page and fails in CI or a
+// container where no database is reachable.
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   // Real menu data, not a hardcoded showcase - if the cafe changes the menu,
   // the landing page changes with it, and an empty menu simply drops the
